@@ -356,7 +356,7 @@ Tests run offline using synthetic images and mocked SDK requests. The CI matrix
 covers Python 3.11–3.14 on macOS, Linux and Windows; see the actual workflow
 results before claiming a platform has passed. Release checks additionally install
 the wheel and source archive into isolated environments outside the checkout and
-run the tests and examples. See [contributing](../CONTRIBUTING.md).
+run the tests and examples.
 
 ## Fit an overlay locally
 

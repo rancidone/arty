@@ -9,6 +9,10 @@ and other MCP clients.
 API charges; processing and review run offline. Technical verification and human
 artistic approval are separate gates. No engine-specific importer is included.
 
+Arty and its MCP server can access files your account can read or write. Use
+trusted specs and MCP clients. Live generation and editing send prompts and
+supplied images to OpenAI. Saved revisions retain those inputs locally.
+
 ## Install and try it offline
 
 Requires Git and Python 3.11+. These commands use Python's built-in virtual
@@ -43,7 +47,7 @@ art may require an explicit size or scale and visual review.
 - [Runnable offline examples](examples/README.md): layered build, atlas and fitting.
 - [JSON spec reference](docs/specs.md): fields, defaults and pixel operations.
 - [MCP server](docs/mcp.md): installation, trusted filesystem access and paid calls.
-- [Contributing and release checks](CONTRIBUTING.md), [security reporting](SECURITY.md).
+- [Security reporting](SECURITY.md).
 
 The `arty` and `arty-mcp` commands are preferred. Legacy `art-pipeline` and
 `art-pipeline-mcp` commands remain available. The Python package is `art_pipeline`.

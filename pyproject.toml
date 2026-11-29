@@ -53,5 +53,5 @@ pythonpath = ["src"]
 include = [
     "/src", "/tests", "/docs", "/examples", "/scripts",
     "/README.md", "/LICENSE", "/pyproject.toml", "/uv.lock",
-    "/CONTRIBUTING.md", "/SECURITY.md", "/.github",
+    "/SECURITY.md", "/.github",
 ]
