@@ -60,8 +60,9 @@ to discover the new tool arguments.
 The workspace is **not a filesystem sandbox**:
 absolute paths and paths referenced by build specs can access other local files.
 Use this server only with a trusted local client and trusted project files. It
-opens no HTTP port. Tool annotations distinguish read-only, local writes, and
-external API calls; the client controls tool approval policy.
+opens a loopback HTTP port on demand for the composition editor. Tool annotations
+distinguish read-only, local writes, and external API calls; the client controls
+tool approval policy.
 
 ## Tools and workflow
 
@@ -76,6 +77,9 @@ external API calls; the client controls tool approval policy.
 | `verify_revision` / `inspect_revision` | Check identities, pixels, recipe and current human decision |
 | `rebuild_revision` | Rebuild offline from saved inputs |
 | `create_review` | Write a comparison PNG and hash-bound sidecar |
+| `open_composition` | Open or reopen a live scene, sprite, and mask editing session |
+| `inspect_composition` | Read saved PNG paths, sprite placements, and live session status |
+| `close_composition` | Close one live session or stop the editor service |
 | `request_image` | Plan or execute one generation/edit request; defaults to `dry_run=true` |
 
 Example request to Codex:
@@ -91,6 +95,72 @@ Outputs require new paths. Build/fit results may contain failed technical checks
 inspect the returned report rather than treating a completed call as acceptance.
 Human artistic approval is intentionally not exposed as an MCP tool. After actual
 visual review, use the CLI's `approve` or `reject` command.
+
+## Compose sprites and edit scene masks live
+
+Call `open_composition` with the scene PNGs and their sprite and mask layers.
+The example links the forest mask to the ranger sprite.
+
+```json
+{
+  "scenes": [
+    {
+      "path": "art/forest.png",
+      "masks": [{"path": "art/forest-edit.png", "format": "binary"}],
+      "sprites": [
+        {"path": "art/ranger.png", "offset": [24, 16], "mask": "art/forest-edit.png"}
+      ]
+    },
+    {
+      "path": "art/cave.png",
+      "masks": [{"path": "art/cave-edit.png", "format": "alpha"}]
+    }
+  ],
+  "workspace": "/absolute/path/to/project"
+}
+```
+
+Open the returned `editor_url` in a browser on the machine running Arty. Select a
+sprite, then drag with **Move** (V) or nudge with the arrow keys. Shift moves ten
+pixels at a time. Sprites draw at native size, in back-to-front list order.
+Offsets use whole scene pixels from the top-left corner, and the canvas clips
+anything off its edges. A sprite’s optional linked mask stays fixed to the
+scene. White binary pixels or transparent alpha pixels reveal the sprite.
+**Preview** (P) shows the composite with the editing guides and colored overlays
+hidden.
+
+Paint, erase, and toggle each overlay from the mask list. Use the wheel or zoom buttons
+to zoom, and use Pan, middle-drag, or hold Space to move the canvas. Undo with
+Ctrl/⌘+Z and redo with Ctrl/⌘+Shift+Z or the toolbar buttons. The editor saves
+each completed placement, stroke, and history action. If saving fails, retry the edit or
+reload the committed state.
+
+Call `inspect_composition` with `{"session_id":"<returned ID>"}` after editing.
+The result includes each sprite's saved `offset` and optional `mask_id`.
+Pass an alpha mask's returned `scenes[].masks[].path` to `request_image` as its
+`mask` argument. You can use any returned mask path as input to a fresh session.
+Each path identifies an immutable PNG version. Arty checks the source identity
+and rejects stale edits when another session advances the same mask. The supplied
+PNGs remain available at their original paths.
+
+Reopen with `open_composition` and the same `session_id` to restore saved work
+and undo history, even after restarting MCP. Supply a new `scenes` list to
+start with those assets and an empty history. **Close session** closes that
+editor and stops the service when no sessions remain. **Stop editor** closes all
+live editor URLs for this MCP process. From MCP, call `close_composition` with
+`{"session_id":"<returned ID>"}` to close one editor or with `{}` to stop the
+service. The service runs on a loopback HTTP thread in the stdio MCP process.
+Stopping it releases the HTTP listener while stdio remains connected. Saved
+sessions and PNGs live under
+`$XDG_DATA_HOME/art-pipeline/composition` (default `~/.local/share/art-pipeline/composition`).
+
+Masks must match their scene’s dimensions. Binary masks support PNG modes
+1, L, LA, RGB, and RGBA with opaque black and white pixels. Paint writes white
+and erase writes black. Alpha masks support LA and RGBA, with paint writing
+alpha 0 and erase writing alpha 255 while preserving the color channels. With
+the default `"auto"`, Arty uses binary for opaque black-and-white masks and
+alpha for other alpha-channel PNGs. Specify `"alpha"` explicitly for an
+all-opaque black-and-white mask intended for alpha editing.
 
 ## Paid requests and credentials
 

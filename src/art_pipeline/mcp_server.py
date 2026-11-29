@@ -10,9 +10,11 @@ from typing import Annotated, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, Field, StrictInt
 
 from . import cli, pipeline
+from .composition import CompositionStore
+from .composition_server import EditorService
 from .fitting import fit
 from .images_api import DEFAULT_MODEL, request
 from .review import approval_status, review
@@ -20,12 +22,34 @@ from .storage import read
 
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+IDEMPOTENT_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 PAID = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 
 Workspace = Annotated[str | None, Field(description=(
     "Absolute existing directory used as the base for relative paths in this call. "
     "Defaults to --workspace or the server's working directory at startup, which may differ from the chat's repo. "
     "Paths inside JSON specs remain relative to the spec file."))]
+
+
+class CompositionMask(BaseModel):
+    path: str = Field(description="Existing, scene-aligned mask PNG")
+    label: str | None = None
+    format: Literal["auto", "binary", "alpha"] = Field(
+        default="auto", description="White selects binary masks; transparency selects alpha masks")
+
+
+class CompositionSprite(BaseModel):
+    path: str = Field(description="Existing sprite PNG drawn at native resolution")
+    label: str | None = None
+    offset: tuple[StrictInt, StrictInt] = Field(default=(0, 0), description="Initial x, y in scene pixels")
+    mask: str | None = Field(default=None, description="Path of a mask mapped to this scene. Selected pixels show the sprite.")
+
+
+class CompositionScene(BaseModel):
+    path: str = Field(description="Existing scene PNG")
+    masks: list[CompositionMask] = Field(default_factory=list)
+    sprites: list[CompositionSprite] = Field(default_factory=list, description="Sprite layers in back-to-front draw order")
+    label: str | None = None
 
 INSTRUCTIONS = """Local pixel-art production. Paths are relative to the configured workspace, or absolute.
 The server cannot infer the current chat's repo. When working in another repo, pass its absolute
@@ -34,6 +58,9 @@ Analyze before converting; use explicit size/scale when grid evidence is weak. B
 consume JSON specs with paths relative to the spec file. Outputs require new paths; source bytes
 are preserved. Inspect and verify revisions, then create a review board and open the returned
 absolute PNG path with the client's image viewer.
+For interactive composition edits, open_composition returns a local browser URL. Present or open
+that URL for the user, then call inspect_composition to use saved sprite placements and mask PNGs.
+close_composition closes a live session by ID or stops the local editor service without an ID.
 Technical verification is not artistic acceptance. Never claim human approval: decisions remain
 in the human CLI. request_image defaults to dry_run=true; set false only for a user-authorized
 paid generation/edit request. Do not retry a timeout automatically: it may already have incurred
@@ -50,6 +77,8 @@ def create_server(workspace: Path | str | None = None) -> FastMCP:
     server = FastMCP("arty", instructions=(
         f"Default workspace for relative tool paths: {default_workspace}\n" + INSTRUCTIONS),
         log_level="WARNING")
+    compositions = CompositionStore()
+    editor = EditorService(compositions)
 
     def path(value: str, workspace: str | None) -> Path:
         base = default_workspace
@@ -142,6 +171,38 @@ def create_server(workspace: Path | str | None = None) -> FastMCP:
             return {"destination": str(destination), "comparison": str(destination/'comparison.png'),
                     "fitting": read(destination/'fit.json')}
         return invoke(run)
+
+    @server.tool(annotations=READ)
+    async def inspect_composition(session_id: str, workspace: Workspace = None) -> dict:
+        """Get saved paths, sprite offsets, undo/redo status, and whether this MCP process hosts the editor."""
+        return invoke(lambda: {**compositions.status(session_id), "editor_open": editor.is_open(session_id)})
+
+    @server.tool(annotations=WRITE)
+    async def open_composition(
+        scenes: list[CompositionScene] | None = None, session_id: str | None = None,
+        workspace: Workspace = None,
+    ) -> dict:
+        """Open a live editor for scene, sprite, and mask PNGs, or reopen by session ID. Open the returned editor_url in a local browser."""
+        def run():
+            if (scenes is None) == (session_id is None):
+                raise ValueError("Supply scenes for a new session or session_id to reopen one")
+            if scenes is not None:
+                state = compositions.create([{
+                    "path": path(scene.path, workspace), "label": scene.label,
+                    "masks": [{**mask.model_dump(), "path": path(mask.path, workspace)} for mask in scene.masks],
+                    "sprites": [{**sprite.model_dump(), "path": path(sprite.path, workspace),
+                                 "mask": path(sprite.mask, workspace) if sprite.mask is not None else None}
+                                for sprite in scene.sprites],
+                } for scene in scenes])
+            else:
+                state = compositions.status(session_id)
+            return {**state, "editor_url": editor.open(state["session_id"])}
+        return invoke(run)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    async def close_composition(session_id: str | None = None, workspace: Workspace = None) -> dict:
+        """Close one live editor by ID, or omit it to stop the editor service and close all its live URLs. Saved sessions remain reopenable."""
+        return invoke(lambda: editor.close(session_id))
 
     @server.tool(annotations=READ)
     async def verify_revision(revision_dir: str, workspace: Workspace = None) -> dict:

@@ -26,7 +26,7 @@ def checked_size(size):
     return tuple(size)
 
 
-def load(path):
+def load_native(path):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -37,9 +37,13 @@ def load(path):
                 if getattr(image, "n_frames", 1) != 1:
                     raise ValueError("Input must be a single PNG, not an animation")
                 image.load()
-                return image.convert("RGBA")
+                return image
     except (Image.DecompressionBombWarning, Image.DecompressionBombError) as error:
         raise ValueError("PNG exceeds the decompression safety limit") from error
+
+
+def load(path):
+    return load_native(path).convert("RGBA")
 
 
 def bounds(image):

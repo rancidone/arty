@@ -47,7 +47,7 @@ def test_stdio_workflow_and_safety(tmp_path, override_workspace):
                 assert initialization.serverInfo.name == 'arty'
                 assert str(default_workspace) in initialization.instructions
                 tools = {t.name: t for t in (await session.list_tools()).tools}
-                assert len(tools) == 12
+                assert {'open_composition', 'inspect_composition', 'close_composition'} <= tools.keys()
                 assert 'view_png' not in tools
                 assert not {'approve', 'reject', 'approve_revision'} & tools.keys()
                 assert tools['analyze_image'].annotations.readOnlyHint
@@ -64,6 +64,8 @@ def test_stdio_workflow_and_safety(tmp_path, override_workspace):
                         arguments = {**arguments, 'workspace': str(tmp_path)}
                     return await session.call_tool(name, arguments)
 
+                assert data(await call('close_composition', {})) == {
+                    'closed_sessions': [], 'service_running': False}
                 report = data(await call('analyze_image', {'input': 'source.png', 'size': [4, 4]}))
                 assert report['sampling']['width'] == 4
                 assert report['source']['size'] == [8, 8]
@@ -105,7 +107,7 @@ def test_stdio_workflow_and_safety(tmp_path, override_workspace):
                 assert not (tmp_path/'paid').exists()
                 # A failing call must leave stdout framing and the session usable.
                 assert (await call('analyze_image', {'input': 'missing.png'})).isError
-                assert len((await session.list_tools()).tools) == 12
+                assert {t.name for t in (await session.list_tools()).tools} == tools.keys()
                 # An override must not leak into subsequent calls or require
                 # mutating the server process's working directory.
                 if override_workspace:
