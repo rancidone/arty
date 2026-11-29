@@ -185,10 +185,10 @@ Recovery inputs and packed outputs are limited to 64 megapixels. Production
 commands (import/build/atlas/fit/API) limit each image to 16 megapixels and total
 registered layer pixels per build to 32 megapixels (128 MB of decoded RGBA layer
 data, before Pillow copies and previews). Measurements use 256×256 tiles plus a
-one-pixel halo rather than per-pixel Python objects. Visible palettes are capped
-at 65,536 colors to bound measurement metadata; exceeding the cap is an explicit
-failure, never palette reduction. A paid API result failing these checks is
-retained as a draft with its exact returned bytes. These are allocation bounds,
+one-pixel halo rather than per-pixel Python objects. Full palettes are capped at
+65,536 colors to bound measurement metadata. Exceeding the cap fails full palette
+measurement. Color counts can exceed this limit. A paid API result failing these
+checks is retained as a draft with its exact returned bytes. These are allocation bounds,
 not a fixed process-memory guarantee; use small canvases and few layers on
 memory-constrained systems. Production
 PNG inputs reject animations and decompression-bomb warnings. Production canvas,
@@ -230,6 +230,9 @@ Reference-guided generation uses `images.edit`; text-only generation uses
 `images.generate`. One PNG per call; split multi-output commissions into explicit
 requests. Output bytes are never re-encoded. Model, parameters, prompt/reference
 hashes, response identity, usage and output identity are recorded without keys.
+The manifest records `color_count`, the number of distinct RGB colors in pixels
+with nonzero alpha. Use `--include-palette` to also save each visible color's pixel
+count in `palette`.
 SDK retries twice and uses a 180-second timeout; repeating a request may generate
 new artwork and incur another charge. No automatic model substitution.
 

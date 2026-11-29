@@ -47,7 +47,7 @@ def bounds(image):
     return [box[0], box[1], box[2]-box[0], box[3]-box[1]] if box else None
 
 
-def measure(image):
+def measure(image, *, include_palette=True):
     """Measure in bounded tiles; never materialize Python objects per image pixel.
 
     The palette has a separate bound because its JSON representation is itself
@@ -56,6 +56,8 @@ def measure(image):
     checked_size(image.size)
     alpha = np.zeros(256, dtype=np.int64)
     colors = Counter()
+    # A boolean per RGB8 code keeps exact counts bounded even for noisy images.
+    seen = None if include_palette else np.zeros(1 << 24, dtype=bool)
     visible_pixels = isolated = hidden = 0
     for y in range(0, image.height, MEASURE_TILE):
         for x in range(0, image.width, MEASURE_TILE):
@@ -68,22 +70,30 @@ def measure(image):
             hidden += int(np.count_nonzero(~visible & np.any(tile[:, :, :3] != 0, axis=2)))
             rgb = tile[:, :, :3].astype(np.uint32)
             codes = (rgb[:, :, 0] << 16) | (rgb[:, :, 1] << 8) | rgb[:, :, 2]
-            values, counts = np.unique(codes[visible], return_counts=True)
-            colors.update({int(v): int(n) for v, n in zip(values, counts)})
-            if len(colors) > MAX_PALETTE_COLORS:
-                raise ValueError(f"Visible palette exceeds {MAX_PALETTE_COLORS} colors; use pixel-art inputs")
+            visible_codes = codes[visible]
+            if seen is None:
+                values, counts = np.unique(visible_codes, return_counts=True)
+                colors.update({int(v): int(n) for v, n in zip(values, counts)})
+                if len(colors) > MAX_PALETTE_COLORS:
+                    raise ValueError(f"Visible palette exceeds {MAX_PALETTE_COLORS} colors; use pixel-art inputs")
+            else:
+                seen[visible_codes] = True
             # One-pixel halo includes neighbors across tile boundaries. Pillow
             # fills outside-image crop pixels with RGBA0.
             halo = np.asarray(image.crop((x-1, y-1, x+w+1, y+h+1)))[:, :, 3] != 0
             neighbors = (halo[:-2, 1:-1] | halo[2:, 1:-1] |
                          halo[1:-1, :-2] | halo[1:-1, 2:])
             isolated += int(np.count_nonzero(visible & ~neighbors))
-    return {"dimensions": list(image.size), "bounds_xywh": bounds(image),
-            "visible_pixels": visible_pixels,
-            "partial_alpha_pixels": int(alpha[1:255].sum()),
-            "alpha_counts": {str(k): int(n) for k, n in enumerate(alpha) if n},
-            "palette": {f"#{k:06X}": n for k, n in sorted(colors.items())},
-            "isolated_pixels": isolated, "transparent_rgb_noise": hidden}
+    measurements = {"dimensions": list(image.size), "bounds_xywh": bounds(image),
+                    "visible_pixels": visible_pixels,
+                    "partial_alpha_pixels": int(alpha[1:255].sum()),
+                    "alpha_counts": {str(k): int(n) for k, n in enumerate(alpha) if n},
+                    "isolated_pixels": isolated, "transparent_rgb_noise": hidden}
+    if seen is None:
+        measurements["palette"] = {f"#{k:06X}": n for k, n in sorted(colors.items())}
+    else:
+        measurements["color_count"] = int(np.count_nonzero(seen))
+    return measurements
 
 
 def compose(images, canvas):

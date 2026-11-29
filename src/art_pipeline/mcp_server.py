@@ -179,11 +179,13 @@ def create_server(workspace: Path | str | None = None) -> FastMCP:
                             references: list[str] | None = None, mask: str | None = None,
                             model: str = DEFAULT_MODEL, size: str = "1024x1024", quality: str = "high",
                             background: Literal["transparent", "opaque", "auto"] = "transparent",
-                            dry_run: bool = True, workspace: Workspace = None) -> dict:
-        """Plan or execute one OpenAI image request. Default dry_run=true is offline. false spends credits and uploads prompt/references; requires explicit user intent. References select editing. Never retry timeouts automatically."""
+                            dry_run: bool = True, workspace: Workspace = None,
+                            include_palette: bool = False) -> dict:
+        """Plan or execute one OpenAI image request. Default dry_run=true is offline. false spends credits and uploads prompt/references; requires explicit user intent. References select editing. Never retry timeouts automatically. Saves the visible RGB color count; set include_palette=true to also save per-color pixel counts."""
         return invoke(lambda: request(path(prompt_file, workspace), path(output, workspace), asset, revision,
                       references=[path(p, workspace) for p in references or []], mask=path(mask, workspace) if mask else None,
-                      model=model, size=size, quality=quality, background=background, dry_run=dry_run))
+                      model=model, size=size, quality=quality, background=background, dry_run=dry_run,
+                      include_palette=include_palette))
 
     return server
 

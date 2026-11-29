@@ -54,6 +54,7 @@ def test_stdio_workflow_and_safety(tmp_path, override_workspace):
                 assert tools['request_image'].annotations.openWorldHint
                 assert not tools['build_asset'].annotations.destructiveHint
                 assert tools['request_image'].inputSchema['properties']['dry_run']['default'] is True
+                assert tools['request_image'].inputSchema['properties']['include_palette']['default'] is False
                 for tool in tools.values():
                     assert 'workspace' in tool.inputSchema['properties']
                     assert 'workspace' not in tool.inputSchema.get('required', [])
@@ -96,9 +97,11 @@ def test_stdio_workflow_and_safety(tmp_path, override_workspace):
                 imported = data(await call('import_png', {
                     'input': 'source.png', 'output': 'imported', 'asset': 'source', 'revision': 'r01'}))
                 assert imported['verification']['technical'] == 'pass'
-                plan = data(await call('request_image', {
-                    'prompt_file': 'prompt.txt', 'output': 'paid', 'asset': 'test', 'revision': 'api-r01'}))
-                assert plan['dry_run']
+                request_args = {'prompt_file': 'prompt.txt', 'output': 'paid', 'asset': 'test', 'revision': 'api-r01'}
+                plan = data(await call('request_image', request_args))
+                assert plan['dry_run'] and plan['include_palette'] is False
+                plan = data(await call('request_image', {**request_args, 'include_palette': True}))
+                assert plan['dry_run'] and plan['include_palette'] is True
                 assert not (tmp_path/'paid').exists()
                 # A failing call must leave stdout framing and the session usable.
                 assert (await call('analyze_image', {'input': 'missing.png'})).isError

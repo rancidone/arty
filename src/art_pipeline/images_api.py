@@ -116,7 +116,7 @@ def validate_request(model, size, quality):
 
 def request(prompt_file, destination, asset, rev, *, references=(), mask=None,
             model=DEFAULT_MODEL, size="1024x1024", quality="high", background="transparent",
-            dry_run=False, client=None, edit=False):
+            dry_run=False, client=None, edit=False, include_palette=False):
     """One result per explicit call. Reference-guided generation uses the edit endpoint.
 
     Retries are handled by the SDK (two retries, 180-second timeout). A timeout can
@@ -144,6 +144,7 @@ def request(prompt_file, destination, asset, rev, *, references=(), mask=None,
     parameters = dict(model=model,prompt=prompt,size=size,quality=quality,background=background,output_format="png",n=1)
     operation = "edit" if references else "generate"
     summary = {"operation":operation,"parameters":parameters,"prompt_sha256":sha(prompt_file),
+               "include_palette":include_palette,
                "references":[{"filename":Path(p).name,"sha256":sha(p)} for p in references],
                "mask": {"filename":Path(mask).name,"sha256":sha(mask)} if mask else None}
     if dry_run:
@@ -187,9 +188,10 @@ def request(prompt_file, destination, asset, rev, *, references=(), mask=None,
         validation = {"technical":"pass","errors":[]}
         measured = None
         try:
-            from .raster import load,measure
-            image = load(output)
-            measured = measure(image)
+            image = raster.load(output)
+            measured = raster.measure(image, include_palette=include_palette)
+            if include_palette:
+                measured["color_count"] = len(measured["palette"])
             if size != "auto" and image.size != tuple(map(int,size.split('x'))):
                 validation = {"technical":"fail","errors":["API output dimensions differ from request"]}
         except (OSError,ValueError) as error:

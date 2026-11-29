@@ -100,6 +100,10 @@ edit endpoint. Live requests upload the prompt, references and optional mask to
 OpenAI. These inputs are also saved in the revision, so do not put secrets in them.
 No API calls are required for the other tools.
 
+Live requests save `color_count`, the number of distinct RGB colors in pixels
+with nonzero alpha, in the revision manifest. Set `include_palette=true` to also
+save `palette`, which maps each visible RGB color to its pixel count.
+
 Credentials use the same environment/user configuration as the CLI; see
 [User configuration](usage.md#user-configuration). Do not put keys in Codex config
 or tool arguments. A source checkout's ignored `.env` fallback works when launched

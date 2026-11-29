@@ -123,19 +123,37 @@ def test_atlas_budget_checked_before_loading_frames(tmp_path, monkeypatch):
     assert not (tmp_path/'out').exists()
 
 
-def test_paid_palette_failure_preserves_output(tmp_path, monkeypatch):
+@pytest.mark.parametrize('palette_args, limit, status', [
+    ([], 1, 'pass'),
+    (['--include-palette'], 2, 'pass'),
+    (['--include-palette'], 1, 'fail'),
+])
+def test_paid_palette_metadata_preserves_output(tmp_path, monkeypatch, palette_args, limit, status):
     (tmp_path/'prompt.txt').write_text('test')
     stream = BytesIO()
     image = Image.new('RGBA',(1024,1024),'red')
-    image.putpixel((0,0),(0,0,255,255))
+    image.putpixel((0,0),(0,0,255,128))
+    image.putpixel((1,0),(0,255,0,0))
     image.save(stream,format='PNG')
     method = Mock(return_value=SimpleNamespace(data=[SimpleNamespace(
         b64_json=base64.b64encode(stream.getvalue()).decode())]))
     monkeypatch.setattr('art_pipeline.images_api.create_client', lambda: SimpleNamespace(
         images=SimpleNamespace(generate=method)))
-    monkeypatch.setattr(raster, 'MAX_PALETTE_COLORS', 1)
+    monkeypatch.setattr(raster, 'MAX_PALETTE_COLORS', limit)
     assert main(['generate','--prompt',str(tmp_path/'prompt.txt'),'--asset','test',
-        '--revision','r01','-o',str(tmp_path/'out')]) == 2
+        '--revision','r01','-o',str(tmp_path/'out'), *palette_args]) == (0 if status == 'pass' else 2)
     assert (tmp_path/'out/source.png').read_bytes() == stream.getvalue()
     assert method.call_count == 1
-    assert read(tmp_path/'out/manifest.json')['validation']['technical'] == 'fail'
+    assert 'include_palette' not in method.call_args.kwargs
+    manifest = read(tmp_path/'out/manifest.json')
+    assert manifest['validation']['technical'] == status
+    assert pipeline.verify(tmp_path/'out')['technical'] == status
+    measured = manifest['artifacts'][0]['measurements']
+    if status == 'fail':
+        assert measured is None
+    else:
+        assert measured['color_count'] == 2
+        if palette_args:
+            assert measured['palette'] == {'#0000FF': 1, '#FF0000': 1024**2-2}
+        else:
+            assert 'palette' not in measured

@@ -24,6 +24,7 @@ def parser():
         c.add_argument('--size',default='1024x1024'); c.add_argument('--quality',default='high')
         c.add_argument('--background',choices=['transparent','opaque','auto'],default='transparent')
         c.add_argument('--dry-run',action='store_true')
+        c.add_argument('--include-palette', action='store_true', help='Save per-color pixel counts in the manifest')
     c=commands.add_parser('import',help='Preserve existing PNG bytes in an immutable revision')
     c.add_argument('input',type=Path); c.add_argument('-o','--output',type=Path,required=True)
     c.add_argument('--asset',required=True); c.add_argument('--revision',required=True); c.add_argument('--sha256')
@@ -55,7 +56,8 @@ def main(argv):
         if cmd in ('generate','edit'):
             from .images_api import request
             result=request(args.prompt,args.output,args.asset,args.revision,references=args.reference,mask=args.mask,
-                           model=args.model,size=args.size,quality=args.quality,background=args.background,dry_run=args.dry_run,edit=cmd=='edit')
+                           model=args.model,size=args.size,quality=args.quality,background=args.background,
+                           dry_run=args.dry_run,edit=cmd=='edit',include_palette=args.include_palette)
         elif cmd=='import':
             result={'destination':str(pipeline.import_png(args.input,args.output,args.asset,args.revision,args.sha256))}
         elif cmd=='build':
